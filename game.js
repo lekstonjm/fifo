@@ -11,8 +11,8 @@ const FW = 68, FL = 105;
 const CX = FW / 2;
 const GOAL_HW = 3.66, GOAL_H = 2.44;
 const BALL_DECEL = 4.5;          // décélération au sol (m/s²)
-const USER_MAX_SPEED = 8.6;
-const AI_SPEED = 6.0;
+const USER_MAX_SPEED = 13;
+const AI_SPEED = 7.0;
 const AI_DRIBBLE_SPEED = 5.0;
 const MATCH_LEN = 240;           // secondes réelles
 const TEAM_COLORS = [
@@ -271,7 +271,7 @@ function handleMove(p, x, y, t) {
   if (state.pause <= 0 && user && user.stun <= 0 && user.slide <= 0) {
     // Mouvement de "jambe" : vers l'arrière = propulsion, latéral = rotation.
     if (dy > -0.5 * Math.abs(dx)) {
-      if (dy > 0) user.speed = Math.min(USER_MAX_SPEED, user.speed + (dy / SH) * 17 * p.eff);
+      if (dy > 0) user.speed = Math.min(USER_MAX_SPEED, user.speed + (dy / SH) * 34 * p.eff);
       user.a = angNorm(user.a - (dx / SW) * 2.4);
     }
   }
@@ -549,11 +549,11 @@ function updateUser(dt) {
   }
   // Clavier
   if (state.pause <= 0) {
-    if (keys.ArrowUp) u.speed = Math.min(USER_MAX_SPEED, u.speed + 16 * dt);
+    if (keys.ArrowUp) u.speed = Math.min(USER_MAX_SPEED, u.speed + 24 * dt);
     if (keys.ArrowLeft) u.a = angNorm(u.a - 2.6 * dt);
     if (keys.ArrowRight) u.a = angNorm(u.a + 2.6 * dt);
   }
-  u.speed = Math.max(0, u.speed - (u.speed * 0.9 + 1.2) * dt);
+  u.speed = Math.max(0, u.speed - (u.speed * 0.55 + 0.8) * dt);
   let vx = Math.cos(u.a) * u.speed, vy = Math.sin(u.a) * u.speed;
   if (u.receiving > 0) {
     u.receiving -= dt;
@@ -707,7 +707,7 @@ function update(dt) {
 
 function updateCamera(dt) {
   if (!user) return;
-  const ahead = 3;
+  const ahead = 3 + clamp(hypot(user.vx, user.vy) * 0.35, 0, 4);
   const tx = user.x + Math.cos(user.a) * ahead, ty = user.y + Math.sin(user.a) * ahead;
   const kp = 1 - Math.exp(-6 * dt), ka = 1 - Math.exp(-4.5 * dt);
   cam.x += (tx - cam.x) * kp; cam.y += (ty - cam.y) * kp;
