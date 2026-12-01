@@ -32,7 +32,7 @@ Au clavier (pour tester sur ordinateur) : ↑ courir, ← → tourner, Espace (m
 Le jeu est une PWA installable (manifeste, icônes, service worker pour jouer hors ligne).
 Sur le téléphone, ouvrir la page puis « Ajouter à l'écran d'accueil ».
 
-Le workflow `.github/workflows/pages.yml` publie le jeu sur GitHub Pages à chaque push
+Le workflow `.github/workflows/pages.yml` publie le jeu sur GitHub Pages à chaque push sur `main`
 (réglage requis une fois : *Settings → Pages → Source : GitHub Actions*).
 Adresse : https://lekstonjm.github.io/fifo/
 
