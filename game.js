@@ -136,7 +136,7 @@ function passTo(p, mate, scale = 1) {
     // Le receveur devient le joueur contrôlé, orienté dans l'axe de la passe :
     // le terrain tourne et le ballon arrive dans ses pieds par le bas de l'écran.
     setUser(mate);
-    mate.a = pa; mate.speed = 0; mate.receiving = 3;
+    mate.a = Math.atan2(ball.y - mate.y, ball.x - mate.x); mate.speed = 0; mate.receiving = 3;
     state.switchCd = 1.5;
   }
   return pa;
@@ -559,7 +559,8 @@ function updateUser(dt) {
     u.receiving -= dt;
     if (ball.owner || u.receiving <= 0) u.receiving = 0;
     else {
-      // Se place automatiquement sur la trajectoire du ballon.
+      // Reste face au ballon et se place automatiquement sur sa trajectoire.
+      u.a = angNorm(u.a + angDiff(u.a, Math.atan2(ball.y - u.y, ball.x - u.x)) * Math.min(1, 8 * dt));
       const bs = hypot(ball.vx, ball.vy) || 1;
       const ux = ball.vx / bs, uy = ball.vy / bs;
       const t = Math.max(0, (u.x - ball.x) * ux + (u.y - ball.y) * uy);
@@ -642,6 +643,7 @@ function autoSwitch(dt) {
   });
   if (best && best !== user && dist(user, ball) - bd > 6) {
     setUser(best);
+    best.a = Math.atan2(ball.y - best.y, ball.x - best.x); best.speed = 0;
     state.switchCd = 1.5;
   }
 }
