@@ -26,3 +26,14 @@ Au clavier (pour tester sur ordinateur) : ↑ courir, ← → tourner, Espace (m
 - `index.html` : page et écrans d'accueil et de fin
 - `style.css` : styles
 - `game.js` : moteur du jeu (physique, IA, contrôles tactiles, rendu, mini-carte)
+
+## PWA et GitHub Pages
+
+Le jeu est une PWA installable (manifeste, icônes, service worker pour jouer hors ligne).
+Sur le téléphone, ouvrir la page puis « Ajouter à l'écran d'accueil ».
+
+Le workflow `.github/workflows/pages.yml` publie le jeu sur GitHub Pages à chaque push
+(réglage requis une fois : *Settings → Pages → Source : GitHub Actions*).
+Adresse : https://lekstonjm.github.io/fifo/
+
+Après une modification des fichiers du jeu, incrémenter `VERSION` dans `sw.js`.
