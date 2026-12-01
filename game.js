@@ -11,7 +11,7 @@ const FW = 68, FL = 105;
 const CX = FW / 2;
 const GOAL_HW = 3.66, GOAL_H = 2.44;
 const BALL_DECEL = 4.5;          // décélération au sol (m/s²)
-const USER_MAX_SPEED = 13;
+const USER_MAX_SPEED = 22;
 const AI_SPEED = 7.0;
 const AI_DRIBBLE_SPEED = 5.0;
 const MATCH_LEN = 240;           // secondes réelles
@@ -63,7 +63,7 @@ let players = [];
 let user = null;
 const ball = { x: CX, y: FL / 2, z: 0, vx: 0, vy: 0, vz: 0, owner: null, lastTouch: 0,
   lockPlayer: null, lockT: 0, shot: false, target: null, checked: new Set(), push: 0 };
-const cam = { x: CX, y: FL / 2, a: -Math.PI / 2 };
+const cam = { x: CX, y: FL / 2, a: -Math.PI / 2, zoom: 1 };
 
 function makePlayers() {
   players = [];
@@ -150,7 +150,7 @@ function updateBall(dt) {
     ball.push = Math.max(0, ball.push - dt * 1.6);
     const off = 0.65 + ball.push;
     const tx = o.x + Math.cos(o.a) * off, ty = o.y + Math.sin(o.a) * off;
-    const k = 1 - Math.exp(-18 * dt);
+    const k = 1 - Math.exp(-30 * dt);
     ball.x += (tx - ball.x) * k; ball.y += (ty - ball.y) * k;
     ball.vx = o.vx; ball.vy = o.vy; ball.z = 0; ball.vz = 0;
     return;
@@ -271,7 +271,7 @@ function handleMove(p, x, y, t) {
   if (state.pause <= 0 && user && user.stun <= 0 && user.slide <= 0) {
     // Mouvement de "jambe" : vers l'arrière = propulsion, latéral = rotation.
     if (dy > -0.5 * Math.abs(dx)) {
-      if (dy > 0) user.speed = Math.min(USER_MAX_SPEED, user.speed + (dy / SH) * 34 * p.eff);
+      if (dy > 0) user.speed = Math.min(USER_MAX_SPEED, user.speed + (dy / SH) * 70 * p.eff);
       user.a = angNorm(user.a - (dx / SW) * 2.4);
     }
   }
@@ -549,11 +549,11 @@ function updateUser(dt) {
   }
   // Clavier
   if (state.pause <= 0) {
-    if (keys.ArrowUp) u.speed = Math.min(USER_MAX_SPEED, u.speed + 24 * dt);
+    if (keys.ArrowUp) u.speed = Math.min(USER_MAX_SPEED, u.speed + 40 * dt);
     if (keys.ArrowLeft) u.a = angNorm(u.a - 2.6 * dt);
     if (keys.ArrowRight) u.a = angNorm(u.a + 2.6 * dt);
   }
-  u.speed = Math.max(0, u.speed - (u.speed * 0.55 + 0.8) * dt);
+  u.speed = Math.max(0, u.speed - (u.speed * 0.4 + 0.6) * dt);
   let vx = Math.cos(u.a) * u.speed, vy = Math.sin(u.a) * u.speed;
   if (u.receiving > 0) {
     u.receiving -= dt;
@@ -571,7 +571,7 @@ function updateUser(dt) {
       if (db > 1.5) { vx -= ux * Math.min(3.5, db); vy -= uy * Math.min(3.5, db); }
     }
   }
-  const k = 1 - Math.exp(-10 * dt);
+  const k = 1 - Math.exp(-14 * dt);
   u.vx += (vx - u.vx) * k; u.vy += (vy - u.vy) * k;
 }
 
@@ -707,11 +707,13 @@ function update(dt) {
 
 function updateCamera(dt) {
   if (!user) return;
-  const ahead = 3 + clamp(hypot(user.vx, user.vy) * 0.35, 0, 4);
+  const ahead = 3 + clamp(hypot(user.vx, user.vy) * 0.35, 0, 7);
   const tx = user.x + Math.cos(user.a) * ahead, ty = user.y + Math.sin(user.a) * ahead;
-  const kp = 1 - Math.exp(-6 * dt), ka = 1 - Math.exp(-4.5 * dt);
+  const kp = 1 - Math.exp(-10 * dt), ka = 1 - Math.exp(-4.5 * dt);
   cam.x += (tx - cam.x) * kp; cam.y += (ty - cam.y) * kp;
   cam.a = angNorm(cam.a + angDiff(cam.a, user.a) * ka);
+  const zt = 1 - 0.3 * clamp(hypot(user.vx, user.vy) / USER_MAX_SPEED, 0, 1);
+  cam.zoom += (zt - cam.zoom) * (1 - Math.exp(-2 * dt));
 }
 
 function endMatch() {
@@ -726,12 +728,12 @@ function endMatch() {
 function camTransform() {
   ctx.translate(SW / 2, SH * 0.62);
   ctx.rotate(-Math.PI / 2 - cam.a);
-  ctx.scale(PPM, PPM);
+  ctx.scale(PPM * cam.zoom, PPM * cam.zoom);
   ctx.translate(-cam.x, -cam.y);
 }
 function worldToScreen(x, y) {
   const r = -Math.PI / 2 - cam.a;
-  const dx = (x - cam.x) * PPM, dy = (y - cam.y) * PPM;
+  const dx = (x - cam.x) * PPM * cam.zoom, dy = (y - cam.y) * PPM * cam.zoom;
   return { x: SW / 2 + dx * Math.cos(r) - dy * Math.sin(r), y: SH * 0.62 + dx * Math.sin(r) + dy * Math.cos(r) };
 }
 
