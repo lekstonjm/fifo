@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1e5c22">
+<title>Finger Foot</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="intro" class="overlay">
+  <div class="card">
+    <h1>Finger Foot</h1>
+    <p class="sub">Tes doigts sont les jambes du joueur.</p>
+    <ul>
+      <li><b>Courir</b> : pose l'index et le majeur, glisse-les <b>alternativement vers le bas</b> (vers l'arrière). Plus tu alternes vite, plus tu cours vite.</li>
+      <li><b>Tourner</b> : glisse un doigt <b>sur le côté</b>. Glisser vers la gauche fait tourner à droite, comme si tu poussais le sol.</li>
+      <li><b>Frapper</b> : quand le ballon est à tes pieds, donne un <b>coup de doigt rapide vers le haut</b>. Doux : <b>passe</b>. Fort : <b>tir</b>. L'angle du geste oriente la frappe.</li>
+      <li><b>Passe</b> : le terrain tourne et tu contrôles le partenaire qui reçoit le ballon.</li>
+      <li><b>Tacler</b> : sans le ballon, refais le coup de doigt vers le haut près d'un adversaire qui a le ballon.</li>
+    </ul>
+    <p class="keys">Au clavier : ↑ courir, ← → tourner, Espace (maintenir puis relâcher) pour frapper ou tacler.</p>
+    <button id="startBtn">Jouer</button>
+  </div>
+</div>
+
+<div id="end" class="overlay hidden">
+  <div class="card">
+    <h1>Fin du match</h1>
+    <p id="finalScore" class="big"></p>
+    <button id="againBtn">Rejouer</button>
+  </div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
