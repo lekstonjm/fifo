@@ -236,6 +236,10 @@ function onPointerDown(e) {
   if (state.mode !== 'play') return;
   e.preventDefault();
   try { cvs.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  if (hitCompassBtn(e.clientX, e.clientY)) {
+    pointers.set(e.pointerId, { id: e.pointerId, ui: true, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, foot: 'L' });
+    return;
+  }
   let foot;
   const others = [...pointers.values()];
   if (e.pointerType === 'mouse') foot = lastStrideFoot === 'L' ? 'R' : 'L';
@@ -247,13 +251,14 @@ function onPointerDown(e) {
   }
   const t = performance.now();
   pointers.set(e.pointerId, { id: e.pointerId, foot, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY,
-    t, phase: 'none', segX: e.clientX, segY: e.clientY, segT: t, kicked: false, eff: 1 });
+    t, t0: t, maxMove: 0, phase: 'none', segX: e.clientX, segY: e.clientY, segT: t, kicked: false, eff: 1 });
 }
 
 function onPointerMove(e) {
   const p = pointers.get(e.pointerId);
   if (!p || state.mode !== 'play') return;
   e.preventDefault();
+  if (p.ui) return;
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of (evs.length ? evs : [e])) handleMove(p, ev.clientX, ev.clientY, performance.now());
 }
@@ -276,6 +281,7 @@ function handleMove(p, x, y, t) {
     }
   }
   p.x = x; p.y = y; p.t = t;
+  p.maxMove = Math.max(p.maxMove, hypot(x - p.sx, y - p.sy));
   footHome[p.foot].x = x / SW; footHome[p.foot].y = y / SH;
   if (p.phase === 'fwd' && !p.kicked) checkKick(p, t, false);
 }
@@ -289,8 +295,132 @@ function strideStart(p) {
 function onPointerUp(e) {
   const p = pointers.get(e.pointerId);
   if (!p) return;
-  if (state.mode === 'play' && p.phase === 'fwd' && !p.kicked) checkKick(p, performance.now(), true);
   pointers.delete(e.pointerId);
+  if (state.mode !== 'play') return;
+  const now = performance.now();
+  if (p.ui) {
+    if (hitCompassBtn(e.clientX, e.clientY)) toggleCompass();
+    return;
+  }
+  if (p.phase === 'fwd' && !p.kicked) checkKick(p, now, true);
+  // Tap court et presque immobile : tacle sur un adversaire ou double tap pour feinter.
+  if (p.maxMove < 14 && now - p.t0 < 280) handleTap(p.sx, p.sy, now);
+}
+
+// ---------- Tap : tacle ciblé et feinte ----------
+let lastTap = null;
+function handleTap(x, y, t) {
+  if (!user || state.pause > 0 || user.stun > 0 || user.slide > 0) return;
+  if (ball.owner === user) {
+    if (lastTap && t - lastTap.t < 350 && hypot(x - lastTap.x, y - lastTap.y) < 90) {
+      lastTap = null;
+      userFeint(x < SW / 2 ? -1 : 1);
+    } else lastTap = { x, y, t };
+    return;
+  }
+  lastTap = null;
+  // Adversaire le plus proche du doigt à l'écran (le porteur du ballon est prioritaire).
+  const reach = Math.max(46, 1.6 * PPM * cam.zoom);
+  let best = null, bd = 1e9;
+  players.forEach((o) => {
+    if (o.team !== 1) return;
+    const sp = worldToScreen(o.x, o.y);
+    let d = hypot(sp.x - x, sp.y - y);
+    if (d > reach) return;
+    if (o === ball.owner) d -= 25;
+    if (d < bd) { bd = d; best = o; }
+  });
+  if (best) tapTackle(best);
+}
+
+function tapTackle(o) {
+  const d = dist(user, o);
+  if (d > 7) { showMsg('Trop loin pour tacler', 0.7); return; }
+  const tx = o.x + o.vx * 0.2, ty = o.y + o.vy * 0.2;
+  const a = Math.atan2(ty - user.y, tx - user.x);
+  user.slide = 0.45; user.slideA = a; user.a = a; user.speed = 0;
+  user.slidePeak = clamp((hypot(tx - user.x, ty - user.y) - 0.9) / 0.225, 9, 26);
+  state.kickFx = { label: 'TACLE', power: 1, t: 0.6 };
+}
+
+function userFeint(side) {
+  if (user.feintCd > 0) return;
+  user.feint = 0.28; user.feintCd = 0.9;
+  user.feintA = angNorm(user.a + side * Math.PI / 2);
+  let fooled = 0;
+  players.forEach((o) => {
+    if (o.team !== 1 || o.role === 'GK' || dist(o, user) > 4.5) return;
+    o.tackleCd = Math.max(o.tackleCd, 1.3);
+    if (Math.random() < 0.75) { o.stun = 0.6; fooled++; }
+  });
+  showMsg(fooled ? 'Feinte ! 😎' : 'Feinte', 0.8);
+  state.kickFx = { label: 'FEINTE', power: 1, t: 0.6 };
+}
+
+// ---------- Boussole : tourner le téléphone fait tourner le joueur ----------
+const compass = { enabled: false, prevH: null, mode: null, pending: 0, lastEvt: 0 };
+try { compass.enabled = localStorage.getItem('ff-compass') === '1'; } catch (_) { /* ignore */ }
+
+function deviceHeading(e) {
+  // Cap en radians, sens horaire (comme l'angle des joueurs à l'écran).
+  if (typeof e.webkitCompassHeading === 'number') return { h: e.webkitCompassHeading * Math.PI / 180, mode: 'ios' };
+  if (e.alpha == null) return null;
+  const tilt = Math.max(Math.abs(e.beta || 0), Math.abs(e.gamma || 0));
+  let mode = compass.mode === 'tilt' ? (tilt < 25 ? 'flat' : 'tilt') : (tilt > 35 ? 'tilt' : 'flat');
+  if (mode === 'flat') return { h: -e.alpha * Math.PI / 180, mode };
+  const r = Math.PI / 180, x = e.beta * r, y = e.gamma * r, z = e.alpha * r;
+  const cX = Math.cos(x), cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+  const vx = -cZ * sY - sZ * sX * cY, vy = -sZ * sY + cZ * sX * cY;
+  return { h: Math.atan2(vx, vy), mode };
+}
+
+function onOrientation(e) {
+  const r = deviceHeading(e);
+  if (!r) return;
+  compass.lastEvt = performance.now();
+  if (compass.prevH !== null && r.mode === compass.mode) {
+    const d = angNorm(r.h - compass.prevH);
+    if (Math.abs(d) < 0.8) compass.pending += d;
+  }
+  compass.prevH = r.h; compass.mode = r.mode;
+}
+window.addEventListener('deviceorientation', onOrientation);
+
+function requestCompassPermission() {
+  const DOE = window.DeviceOrientationEvent;
+  if (DOE && typeof DOE.requestPermission === 'function') {
+    return DOE.requestPermission().then((r) => r !== 'denied').catch(() => false);
+  }
+  return Promise.resolve(!!DOE);
+}
+
+function setCompass(on) {
+  compass.enabled = on; compass.pending = 0; compass.prevH = null;
+  try { localStorage.setItem('ff-compass', on ? '1' : '0'); } catch (_) { /* ignore */ }
+  const cb = document.getElementById('compassChk');
+  if (cb) cb.checked = on;
+}
+
+function toggleCompass() {
+  if (compass.enabled) { setCompass(false); showMsg('Boussole désactivée', 0.9); return; }
+  requestCompassPermission().then((ok) => {
+    if (!ok) { showMsg('Boussole indisponible', 1.2); return; }
+    setCompass(true);
+    showMsg('Boussole : tourne le téléphone', 1.3);
+    setTimeout(() => {
+      if (compass.enabled && performance.now() - compass.lastEvt > 1500) showMsg('Pas de capteur d\'orientation', 1.5);
+    }, 1600);
+  });
+}
+
+const COMPASS_BTN = { x: 10, y: 58, r: 22 };
+function hitCompassBtn(x, y) { return hypot(x - (COMPASS_BTN.x + COMPASS_BTN.r), y - (COMPASS_BTN.y + COMPASS_BTN.r)) < COMPASS_BTN.r + 8; }
+
+function applyCompass() {
+  const d = compass.pending;
+  compass.pending = 0;
+  if (!compass.enabled || !user || state.pause > 0 || user.slide > 0 || user.receiving > 0) return;
+  user.a = angNorm(user.a + d);
 }
 
 function checkKick(p, now, isUp) {
@@ -317,6 +447,7 @@ let spaceT = 0;
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && !keys.Space) spaceT = performance.now();
   keys[e.code] = true;
+  if (e.code === 'KeyF' && state.mode === 'play' && user && ball.owner === user && user.stun <= 0) userFeint(keys.ArrowLeft ? -1 : 1);
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });
 window.addEventListener('keyup', (e) => {
@@ -369,7 +500,7 @@ function userKick(power, dirA) {
 }
 
 function userTackle(dirA) {
-  user.slide = 0.45; user.slideA = dirA; user.a = dirA; user.speed = 0;
+  user.slide = 0.45; user.slideA = dirA; user.a = dirA; user.speed = 0; user.slidePeak = 9;
   state.kickFx = { label: 'TACLE', power: 1, t: 0.6 };
 }
 
@@ -526,7 +657,7 @@ function updateUser(dt) {
   const u = user;
   if (u.slide > 0) {
     u.slide -= dt;
-    const s = 9 * (u.slide / 0.45) + 2;
+    const s = (u.slidePeak || 9) * (u.slide / 0.45) + 2;
     u.vx = Math.cos(u.slideA) * s; u.vy = Math.sin(u.slideA) * s;
     const o = ball.owner;
     if (o && o.team === 1 && dist(u, ball) < 1.4) {
@@ -571,6 +702,12 @@ function updateUser(dt) {
       const db = dist(u, ball);
       if (db > 1.5) { vx -= ux * Math.min(3.5, db); vy -= uy * Math.min(3.5, db); }
     }
+  }
+  if (u.feintCd > 0) u.feintCd -= dt;
+  if (u.feint > 0) {
+    u.feint -= dt;
+    const fs = 10 * Math.sin(Math.PI * clamp(u.feint / 0.28, 0, 1));
+    vx += Math.cos(u.feintA) * fs; vy += Math.sin(u.feintA) * fs;
   }
   const k = 1 - Math.exp(-14 * dt);
   u.vx += (vx - u.vx) * k; u.vy += (vy - u.vy) * k;
@@ -685,6 +822,7 @@ function update(dt) {
   if (state.time >= MATCH_LEN) { endMatch(); return; }
 
   const chasers = computeChasers();
+  applyCompass();
   updateUser(dt);
   players.forEach((p) => {
     if (p === user) return;
@@ -902,27 +1040,32 @@ function drawHUD() {
   ctx.fillText(`${min}'`, 132, 31);
   ctx.restore();
 
-  // Indicateur vers le but adverse
+  // Flèches au bord de l'écran : but adverse et partenaires les plus proches
   if (user) {
-    const g = worldToScreen(CX, 0);
-    const onScreen = g.x > 20 && g.x < SW - 20 && g.y > 60 && g.y < SH - 20;
-    if (!onScreen) {
-      const cx = SW / 2, cy = SH * 0.62;
-      const ang = Math.atan2(g.y - cy, g.x - cx);
-      const rx = SW / 2 - 34, ry = SH * 0.5 - 40;
-      const t = Math.min(rx / Math.abs(Math.cos(ang) || 1e-6), ry / Math.abs(Math.sin(ang) || 1e-6));
-      const ax = clamp(SW / 2 + Math.cos(ang) * t, 30, SW - 30);
-      const ay = clamp(SH / 2 + 10 + Math.sin(ang) * t, 70, SH - 30);
-      ctx.save();
-      ctx.translate(ax, ay); ctx.rotate(ang);
-      ctx.fillStyle = 'rgba(255,225,77,.95)';
-      ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath(); ctx.fill();
-      ctx.restore();
-      ctx.save();
-      ctx.font = 'bold 11px system-ui, sans-serif'; ctx.fillStyle = '#ffe14d'; ctx.textAlign = 'center';
-      ctx.fillText('BUT', ax - Math.cos(ang) * 22, ay - Math.sin(ang) * 22 + 4);
-      ctx.restore();
+    const mates = players.filter((p) => p.team === 0 && p !== user && p.role !== 'GK')
+      .map((p) => ({ p, d: dist(p, user) })).sort((a, b) => a.d - b.d);
+    let shown = 0;
+    for (const { p, d } of mates) {
+      if (shown >= 3) break;
+      if (drawEdgeArrow(p.x, p.y, '#6cb4ff', `${Math.round(d)} m`, d < 20 ? 1 : 0.8)) shown++;
     }
+    drawEdgeArrow(CX, 0, '#ffe14d', 'BUT', 1);
+  }
+
+  // Bouton boussole
+  {
+    const { x, y, r } = COMPASS_BTN;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x + r, y + r, r, 0, Math.PI * 2);
+    ctx.fillStyle = compass.enabled ? 'rgba(255,225,77,.9)' : 'rgba(10,25,12,.7)'; ctx.fill();
+    ctx.font = '22px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.globalAlpha = compass.enabled ? 1 : 0.6;
+    ctx.fillText('🧭', x + r, y + r + 1);
+    if (!compass.enabled) {
+      ctx.globalAlpha = 1; ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(x + 8, y + 8); ctx.lineTo(x + 2 * r - 8, y + 2 * r - 8); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Doigts
@@ -954,9 +1097,9 @@ function drawHUD() {
     ctx.save();
     ctx.globalAlpha = clamp(f.t / 0.3, 0, 1);
     ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillStyle = f.label === 'TIR' ? '#ff6b6b' : f.label === 'TACLE' ? '#ffd166' : '#7ae582';
+    ctx.fillStyle = f.label === 'TIR' ? '#ff6b6b' : f.label === 'TACLE' ? '#ffd166' : f.label === 'FEINTE' ? '#c77dff' : '#7ae582';
     ctx.fillText(f.label, SW / 2, SH * 0.2);
-    if (f.label !== 'TACLE') {
+    if (f.label === 'PASSE' || f.label === 'TIR') {
       ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(SW / 2 - 50, SH * 0.2 + 10, 100, 7);
       ctx.fillStyle = '#fff'; ctx.fillRect(SW / 2 - 50, SH * 0.2 + 10, 100 * f.power, 7);
     }
@@ -976,6 +1119,34 @@ function drawHUD() {
     ctx.fillText(state.msg, SW / 2, SH * 0.3);
     ctx.restore();
   }
+}
+
+// Dessine une flèche au bord de l'écran vers un point du terrain hors champ.
+// Renvoie false (et ne dessine rien) si le point est visible.
+function drawEdgeArrow(wx, wy, color, label, scale) {
+  const g = worldToScreen(wx, wy);
+  const left = 28, right = SW - 28, top = 70, bottom = SH - 72;
+  if (g.x > left && g.x < right && g.y > top && g.y < bottom) return false;
+  const cx = SW / 2, cy = SH * 0.62;
+  const ang = Math.atan2(g.y - cy, g.x - cx);
+  const c = Math.cos(ang), sn = Math.sin(ang);
+  const tx = c > 0 ? (right - cx) / c : c < 0 ? (left - cx) / c : Infinity;
+  const ty = sn > 0 ? (bottom - cy) / sn : sn < 0 ? (top - cy) / sn : Infinity;
+  const t = Math.min(tx, ty);
+  const ax = cx + c * t, ay = cy + sn * t;
+  ctx.save();
+  ctx.translate(ax, ay); ctx.rotate(ang); ctx.scale(scale, scale);
+  ctx.fillStyle = color; ctx.strokeStyle = color === '#ffe14d' ? 'rgba(0,0,0,.55)' : '#fff'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-8, -11); ctx.lineTo(-3, 0); ctx.lineTo(-8, 11); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.fillStyle = color === '#ffe14d' ? color : '#fff';
+  const lx = ax - c * 24, ly = ay - sn * 24;
+  ctx.strokeText(label, lx, ly); ctx.fillText(label, lx, ly);
+  ctx.restore();
+  return true;
 }
 
 function render() {
@@ -1012,6 +1183,9 @@ kickoff(0);
 state.pause = 0;
 
 function begin() {
+  const cb = document.getElementById('compassChk');
+  if (cb && cb.checked) requestCompassPermission().then((ok) => setCompass(ok));
+  else if (cb) setCompass(false);
   document.getElementById('intro').classList.add('hidden');
   document.getElementById('end').classList.add('hidden');
   const el = document.documentElement;
@@ -1020,8 +1194,13 @@ function begin() {
 }
 document.getElementById('startBtn').addEventListener('click', begin);
 document.getElementById('againBtn').addEventListener('click', begin);
+{
+  const cb = document.getElementById('compassChk');
+  if (cb) cb.checked = compass.enabled || (localStorageGet('ff-compass') === null && matchMedia('(pointer: coarse)').matches);
+}
+function localStorageGet(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
 
 // Hooks de test
-window.__game = { state, ball, get players() { return players; }, get user() { return user; }, cam };
+window.__game = { state, ball, get players() { return players; }, get user() { return user; }, cam, compass, worldToScreen };
 
 requestAnimationFrame(frame);
