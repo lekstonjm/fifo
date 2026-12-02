@@ -59,3 +59,21 @@ button {
   cursor: pointer;
 }
 button:active { transform: scale(.98); }
+
+.tac-card { max-width: 520px; padding: 16px; }
+.tac-card h2 { margin: 0 0 4px; font-size: 22px; }
+.tac-card .sub { font-size: 13px; margin-bottom: 6px; }
+.tac-card .opp { margin: 0 0 10px; font-weight: 700; color: #b3202c; font-size: 14px; }
+.tac-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+button.tac {
+  display: flex; gap: 8px; align-items: flex-start; text-align: left;
+  background: #eef3ea; color: #1b2a1c; padding: 8px; border-radius: 10px;
+  font-size: 12px; font-weight: 400; border: 2px solid transparent; width: auto;
+}
+button.tac.current { border-color: #2b6cff; background: #e3ecff; }
+button.tac canvas { flex: none; width: 48px; height: 74px; border-radius: 4px; }
+.tac-txt b { display: block; font-size: 14px; margin-bottom: 2px; }
+.tac-txt span { display: block; line-height: 1.25; color: #45544a; }
+.tac-timer { height: 4px; background: #dfe6dc; border-radius: 2px; margin-top: 8px; overflow: hidden; }
+#tacBar { height: 100%; width: 100%; background: #2b6cff; }
+@media (max-width: 360px) { .tac-grid { grid-template-columns: 1fr; } }

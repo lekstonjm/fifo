@@ -13,9 +13,13 @@ Pour tester sur mobile en local : `python3 -m http.server` puis ouvrir `http://<
 | **Tourner le téléphone** (boussole 🧭, activable au départ ou avec le bouton en jeu) | Tourner : le joueur pivote comme le téléphone |
 | Glisser un doigt **sur le côté** | Tourner aussi (on « pousse » le sol : glisser à gauche fait tourner à droite) |
 | **Coup de doigt rapide vers le haut**, ballon au pied | Frappe orientée selon l'angle du geste. Doux = **passe** (assistée vers le partenaire visé), fort = **tir** |
+| **Taper sur un partenaire** (ou sur sa flèche bleue) avec le ballon | **Passe** directe vers lui |
 | **Taper sur un adversaire** (jusqu'à 7 m), ou coup de doigt vers le haut sans le ballon | **Tacle glissé** vers lui |
 | **Double tap** avec le ballon (à gauche ou à droite de l'écran) | **Feinte** de ce côté : les défenseurs proches sont souvent déséquilibrés |
 
+- Le partenaire entouré d'un cercle vert pointillé est celui qui recevra une passe dans ta direction (coup de doigt doux).
+- Après une passe, le passeur fait un appel de balle vers l'avant pour proposer une une-deux.
+- À chaque arrêt de jeu (coup d'envoi, touche, corner, six mètres), un écran propose 6 stratégies collectives : Équilibré, Possession, Sur les ailes, Contre-attaque, Pressing, Bloc bas. Elles changent le placement, les appels et le pressing de tes partenaires. Les Rouges choisissent aussi la leur selon le score.
 - Une passe à un partenaire fait tourner le terrain : on contrôle alors le receveur et le ballon arrive dans ses pieds par le bas de l'écran.
 - Courir avec le ballon le pousse devant soi à chaque foulée.
 - Les adversaires peuvent te tacler : tu perds le ballon et tu es déséquilibré un court instant.

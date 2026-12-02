@@ -26,13 +26,25 @@
       <li><b>Courir</b> : pose l'index et le majeur, glisse-les <b>alternativement vers le bas</b> (vers l'arrière). Plus tu alternes vite, plus tu cours vite.</li>
       <li><b>Tourner</b> : avec la <b>boussole</b> 🧭, tourne simplement ton téléphone (ou toi-même) : le joueur tourne avec. Tu peux aussi glisser un doigt sur le côté.</li>
       <li><b>Frapper</b> : quand le ballon est à tes pieds, donne un <b>coup de doigt rapide vers le haut</b>. Doux : <b>passe</b>. Fort : <b>tir</b>. L'angle du geste oriente la frappe.</li>
-      <li><b>Passe</b> : le terrain tourne et tu contrôles le partenaire qui reçoit le ballon. Les <b>flèches bleues</b> au bord de l'écran montrent les partenaires les plus proches.</li>
+      <li><b>Passe</b> : <b>tape sur un partenaire</b> (ou sur sa flèche bleue au bord de l'écran), ou fais un coup de doigt doux vers lui. Le partenaire entouré en vert est celui qui recevra une passe dans ta direction. Tu prends alors le contrôle du receveur.</li>
+      <li><b>Stratégie</b> : à chaque arrêt de jeu (coup d'envoi, touche, corner, six mètres), choisis la tactique de l'équipe : possession, ailes, contre-attaque, pressing…</li>
       <li><b>Tacler</b> : <b>tape sur l'adversaire</b> (jusqu'à 7 m) et ton joueur glisse sur lui.</li>
       <li><b>Feinte</b> : <b>double tap</b> quand tu as le ballon (à gauche ou à droite de l'écran pour choisir le côté). Les défenseurs proches sont souvent déséquilibrés.</li>
     </ul>
     <label class="opt"><input type="checkbox" id="compassChk"> 🧭 Tourner avec la boussole du téléphone</label>
     <p class="keys">Au clavier : ↑ courir, ← → tourner, Espace (maintenir puis relâcher) pour frapper ou tacler, F pour feinter, clic sur un adversaire pour tacler.</p>
     <button id="startBtn">Jouer</button>
+  </div>
+</div>
+
+<div id="tactics" class="overlay hidden">
+  <div class="card tac-card">
+    <h2 id="tacTitle">Arrêt de jeu</h2>
+    <p class="sub">Choisis la stratégie de ton équipe. Sur les schémas, les points sombres montrent la position sans ballon, les points clairs avec le ballon.</p>
+    <p id="tacOpp" class="opp"></p>
+    <div id="tacGrid" class="tac-grid"></div>
+    <button id="tacKeep">Continuer</button>
+    <div class="tac-timer"><div id="tacBar"></div></div>
   </div>
 </div>
 

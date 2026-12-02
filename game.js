@@ -29,6 +29,25 @@ const FORMATION = [
   { role: 'FW', x: 0.72, y: 0.55 },
 ];
 
+// Stratégies collectives, choisies à chaque arrêt de jeu.
+// width : écartement, push/drop : montée avec / repli sans ballon, line : hauteur du bloc,
+// compact : rapprochement vers le porteur, pressers : joueurs qui harcèlent le porteur.
+const TACTICS = {
+  equilibre: { name: 'Équilibré', icon: '⚖️', desc: 'Chacun tient son poste, l\'équipe monte et recule ensemble.',
+    width: 1, wingW: 1, push: 9, drop: 3, line: 0, compact: 0.1, pressers: 1, tackle: 0, fwRun: 6, fwHold: false },
+  possession: { name: 'Possession', icon: '🔁', desc: 'Jeu court : les partenaires viennent près du porteur pour offrir des passes sûres.',
+    width: 0.8, wingW: 0.85, push: 6, drop: 3, line: 0, compact: 0.35, pressers: 1, tackle: 0, fwRun: 2, fwHold: false, safe: true },
+  ailes: { name: 'Sur les ailes', icon: '↔️', desc: 'Les attaquants écartent le jeu le long des lignes pour ouvrir l\'axe.',
+    width: 1.15, wingW: 1.65, push: 10, drop: 3, line: 0, compact: 0, pressers: 1, tackle: 0, fwRun: 9, fwHold: false },
+  contre: { name: 'Contre-attaque', icon: '⚡', desc: 'Les attaquants restent devant, prêts pour la passe en profondeur.',
+    width: 1, wingW: 1.1, push: 12, drop: 7, line: -3, compact: 0, pressers: 1, tackle: 0, fwRun: 14, fwHold: true },
+  pressing: { name: 'Pressing', icon: '🔥', desc: 'Tout le bloc monte, deux joueurs harcèlent le porteur adverse.',
+    width: 0.95, wingW: 1, push: 10, drop: -2, line: 7, compact: 0.1, pressers: 2, tackle: 0.12, fwRun: 6, fwHold: false },
+  blocbas: { name: 'Bloc bas', icon: '🧱', desc: 'L\'équipe défend groupée devant sa surface et relance en contre.',
+    width: 0.85, wingW: 0.9, push: 6, drop: 9, line: -10, compact: 0.05, pressers: 1, tackle: 0.05, fwRun: 8, fwHold: false },
+};
+const TACTIC_KEYS = Object.keys(TACTICS);
+
 // ---------- Utilitaires ----------
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const hypot = Math.hypot;
@@ -58,7 +77,9 @@ resize();
 const state = {
   mode: 'intro', score: [0, 0], time: 0, pause: 0, pendingKickoff: null,
   msg: '', msgT: 0, kickFx: null, switchCd: 0,
+  tactic: ['equilibre', 'equilibre'], tacticsOpen: false, tacticsT: 0, passHint: null, arrowHits: [],
 };
+const tac = (team) => TACTICS[state.tactic[team]];
 let players = [];
 let user = null;
 const ball = { x: CX, y: FL / 2, z: 0, vx: 0, vy: 0, vz: 0, owner: null, lastTouch: 0,
@@ -98,6 +119,7 @@ function kickoff(team) {
   user.a = -Math.PI / 2;
   cam.x = user.x; cam.y = user.y; cam.a = user.a;
   state.pause = 0.8;
+  openTactics('Coup d\'envoi');
 }
 
 function setUser(p) {
@@ -110,6 +132,7 @@ function setUser(p) {
 function startMatch() {
   makePlayers();
   state.score = [0, 0]; state.time = 0; state.mode = 'play';
+  state.tactic = ['equilibre', 'equilibre'];
   kickoff(0);
   showMsg('Coup d\'envoi !', 1.5);
 }
@@ -132,9 +155,13 @@ function passTo(p, mate, scale = 1) {
   kickBall(p, (tx - ball.x) / d * s, (ty - ball.y) / d * s, 0, false);
   ball.target = mate;
   const pa = Math.atan2(ty - ball.y, tx - ball.x);
+  // Le passeur fait un appel de balle vers l'avant (une-deux).
+  if (p.role !== 'GK') {
+    const dir = attackDir(p.team);
+    p.runT = 2.4; p.runX = clamp(p.x + (CX - p.x) * 0.25, 4, FW - 4); p.runY = clamp(p.y + dir * 14, 6, FL - 6);
+  }
   if (mate.team === 0) {
-    // Le receveur devient le joueur contrôlé, orienté dans l'axe de la passe :
-    // le terrain tourne et le ballon arrive dans ses pieds par le bas de l'écran.
+    // Le receveur devient le joueur contrôlé, face au ballon.
     setUser(mate);
     mate.a = Math.atan2(ball.y - mate.y, ball.x - mate.x); mate.speed = 0; mate.receiving = 3;
     state.switchCd = 1.5;
@@ -215,6 +242,7 @@ function restart(team, x, y, label, forced) {
   if (team === 0 && taker.role !== 'GK') { setUser(taker); user.a = taker.a; }
   state.pause = 0.9;
   showMsg(label, 1.1);
+  openTactics(label);
 }
 
 function goal(team) {
@@ -312,6 +340,20 @@ let lastTap = null;
 function handleTap(x, y, t) {
   if (!user || state.pause > 0 || user.stun > 0 || user.slide > 0) return;
   if (ball.owner === user) {
+    // Tap sur un partenaire (ou sur sa flèche au bord de l'écran) : passe directe.
+    const reachM = Math.max(46, 1.6 * PPM * cam.zoom);
+    let mate = null, md = 1e9;
+    players.forEach((m) => {
+      if (m.team !== 0 || m === user) return;
+      const sp = worldToScreen(m.x, m.y);
+      const d = hypot(sp.x - x, sp.y - y);
+      if (d < reachM && d < md) { md = d; mate = m; }
+    });
+    state.arrowHits.forEach((h) => {
+      const d = hypot(h.x - x, h.y - y);
+      if (d < 40 && d < md) { md = d; mate = h.p; }
+    });
+    if (mate) { lastTap = null; userPassTo(mate); return; }
     if (lastTap && t - lastTap.t < 350 && hypot(x - lastTap.x, y - lastTap.y) < 90) {
       lastTap = null;
       userFeint(x < SW / 2 ? -1 : 1);
@@ -468,20 +510,33 @@ function userAction(power, ang) {
   else userTackle(dirA);
 }
 
+// Partenaire le mieux placé dans une direction (passe assistée).
+function bestPassTarget(dirA, maxAng = 0.75) {
+  let best = null, bestScore = 1e9;
+  players.forEach((m) => {
+    if (m.team !== 0 || m === user) return;
+    const d = dist(m, ball);
+    if (d < 3 || d > 50) return;
+    const da = Math.abs(angDiff(dirA, Math.atan2(m.y - ball.y, m.x - ball.x)));
+    if (da > maxAng) return;
+    let lane = 1e9;
+    players.forEach((o) => { if (o.team === 1) lane = Math.min(lane, segDist(o.x, o.y, ball.x, ball.y, m.x, m.y)); });
+    const s = da * 22 + d * 0.12 - Math.min(lane, 4) * 1.2;
+    if (s < bestScore) { bestScore = s; best = m; }
+  });
+  return best;
+}
+
+function userPassTo(mate) {
+  ball.owner = null;
+  passTo(user, mate);
+  state.kickFx = { label: 'PASSE', power: 0.4, t: 0.9 };
+}
+
 function userKick(power, dirA) {
   ball.owner = null;
   if (power < 0.5) {
-    // Passe assistée vers le partenaire le mieux placé dans l'axe du geste.
-    let best = null, bestScore = 1e9;
-    players.forEach((m) => {
-      if (m.team !== 0 || m === user) return;
-      const d = dist(m, ball);
-      if (d < 3 || d > 48) return;
-      const da = Math.abs(angDiff(dirA, Math.atan2(m.y - ball.y, m.x - ball.x)));
-      if (da > 0.5) return;
-      const s = da * 25 + d * 0.15;
-      if (s < bestScore) { bestScore = s; best = m; }
-    });
+    const best = bestPassTarget(dirA);
     if (best) {
       passTo(user, best);
       state.kickFx = { label: 'PASSE', power, t: 0.9 };
@@ -545,7 +600,11 @@ function aiPass(p, force) {
       lane = Math.min(lane, segDist(o.x, o.y, p.x, p.y, m.x, m.y));
     });
     const gain = (m.y - p.y) * dir;
-    const s = gain * 0.4 + Math.min(open, 8) + Math.min(lane, 5) * 1.6 - d * 0.05;
+    const T = tac(p.team);
+    let s = gain * 0.4 + Math.min(open, 8) + Math.min(lane, 5) * 1.6 - d * 0.05;
+    if (T === TACTICS.possession) s += Math.min(open, 8) * 0.5 - d * 0.2;
+    if (T === TACTICS.contre) s += gain * 0.5;
+    if (T === TACTICS.ailes) s += Math.abs(m.x - CX) * 0.25;
     if (s > bestScore) { bestScore = s; best = m; }
   });
   if (!best || (!force && bestScore < 6)) return false;
@@ -577,7 +636,7 @@ function aiCarrier(p, dt) {
     p.decT = rand(0.35, 0.7);
     if (dGoal < 14 || (dGoal < 25 && Math.random() < 0.3)) { aiShoot(p); return; }
     if (press < 3.5 && Math.random() < 0.55 && aiPass(p)) return;
-    if (Math.random() < 0.1 && aiPass(p)) return;
+    if (Math.random() < (tac(p.team) === TACTICS.possession ? 0.3 : 0.1) && aiPass(p)) return;
   }
   let tx = CX + (p.x - CX) * 0.7, ty = gy;
   if (opp && press < 6) {
@@ -616,6 +675,18 @@ function aiOffBall(p, dt, chasers) {
     moveTo(p, ball.x + ball.vx * lead, ball.y + ball.vy * lead, AI_SPEED + (ball.owner ? 0.2 : 0.5), dt);
     return;
   }
+  if (p.runT > 0) {
+    p.runT -= dt;
+    moveTo(p, p.runX, p.runY, AI_SPEED * 1.05, dt);
+    return;
+  }
+  if (chasers[p.team][1] === p && ball.owner && tac(p.team).pressers > 1) {
+    // Pressing : deuxième joueur au porteur, côté but.
+    const gy = ownGoalY(p.team);
+    const vx = CX - ball.x, vy = gy - ball.y, d = hypot(vx, vy) || 1;
+    moveTo(p, ball.x + vx / d * 2.5, ball.y + vy / d * 2.5, AI_SPEED, dt);
+    return;
+  }
   if (chasers[p.team][1] === p) {
     // Couverture entre le ballon et le but.
     const gy = ownGoalY(p.team);
@@ -623,12 +694,32 @@ function aiOffBall(p, dt, chasers) {
     moveTo(p, ball.x + vx / d * 9, ball.y + vy / d * 9, AI_SPEED * 0.9, dt);
     return;
   }
-  let ty = p.hy + (ball.y - FL / 2) * 0.55 + (teamHas ? dir * 9 : -dir * 3);
-  let tx = p.hx + (ball.x - CX) * 0.35;
-  if (teamHas && p.role === 'FW') ty += dir * 6;
-  tx = clamp(tx, 3, FW - 3); ty = clamp(ty, 4, FL - 4);
-  moveTo(p, tx, ty, teamHas ? AI_SPEED * 0.85 : AI_SPEED * 0.75, dt);
+  let { x: tx, y: ty } = tacticTarget(p, tac(p.team), ball.x, ball.y, teamHas);
+  if (teamHas) {
+    // Se démarquer : s'éloigner de l'adversaire le plus proche de sa position cible.
+    let near = null, nd = 1e9;
+    players.forEach((o) => { if (o.team !== p.team) { const d = hypot(o.x - tx, o.y - ty); if (d < nd) { nd = d; near = o; } } });
+    if (near && nd < 4) { const k = (4 - nd) / (nd || 0.1); tx += (tx - near.x) * k; ty += (ty - near.y) * k; }
+    tx = clamp(tx, 3, FW - 3); ty = clamp(ty, 4, FL - 4);
+  }
+  moveTo(p, tx, ty, teamHas ? AI_SPEED * 0.9 : AI_SPEED * 0.8, dt);
   if (hypot(p.vx, p.vy) < 1) faceTo(p, ball.x, ball.y, dt);
+}
+
+// Position cible d'un joueur sans ballon selon la stratégie de son équipe.
+function tacticTarget(p, T, bx, by, teamHas) {
+  const dir = attackDir(p.team);
+  const w = p.role === 'FW' ? T.wingW : T.width;
+  let tx = CX + (p.hx - CX) * w + (bx - CX) * 0.35;
+  let ty = p.hy + (by - FL / 2) * 0.55 + dir * T.line + (teamHas ? dir * T.push : -dir * T.drop);
+  if (p.role === 'FW') {
+    if (teamHas) ty += dir * T.fwRun;
+    else if (T.fwHold) ty = FL / 2 + dir * 6 + (by - FL / 2) * 0.2;
+  }
+  if (teamHas && T.compact > 0) {
+    tx += (bx - tx) * T.compact; ty += (by - ty) * T.compact * 0.7;
+  }
+  return { x: clamp(tx, 3, FW - 3), y: clamp(ty, 4, FL - 4) };
 }
 
 function computeChasers() {
@@ -722,7 +813,7 @@ function updateTackles(dt) {
     if (dist(p, o) > 1.5 || p.tackleCd > 0) return;
     p.tackleCd = rand(1.1, 1.8);
     p.slide = 0.3; p.a = Math.atan2(o.y - p.y, o.x - p.x);
-    const chance = o === user ? 0.4 : 0.33;
+    const chance = (o === user ? 0.4 : 0.33) + tac(p.team).tackle;
     if (Math.random() < chance) {
       o.stun = 0.75;
       const ang = p.a + rand(-0.8, 0.8);
@@ -751,7 +842,12 @@ function updatePossession() {
     const r = gkInBox ? 1.7 : isTarget ? 1.4 : 0.95;
     const d = dist(p, ball);
     if (d > r || ball.z > (gkInBox ? 2.7 : 1.0)) return;
-    if (!isTarget && (sp > 14 || ball.shot)) {
+    if (!isTarget && ball.target && p.team !== ball.target.team && !ball.shot) {
+      // Interception d'une passe : pas systématique, plus rare en jeu de possession.
+      if (ball.checked.has(p)) return;
+      ball.checked.add(p);
+      if (Math.random() > (tac(ball.target.team).safe ? 0.3 : 0.45)) return;
+    } else if (!isTarget && (sp > 14 || ball.shot)) {
       if (ball.checked.has(p)) return;
       ball.checked.add(p);
       const chance = gkInBox ? clamp(0.9 - (sp - 15) * 0.035 - Math.abs(ball.x - p.x) * 0.1, 0.15, 0.92) : 0.3;
@@ -806,6 +902,15 @@ function update(dt) {
   pointers.forEach((p) => { footOffset[p.foot] = clamp(-(p.y - p.sy) / SH * 3, -0.45, 0.45); });
 
   if (state.mode !== 'play') { updateCamera(dt); return; }
+  if (state.tacticsOpen) {
+    state.tacticsT -= dt;
+    const bar = document.getElementById('tacBar');
+    if (bar) bar.style.width = clamp(state.tacticsT / TACTICS_TIME * 100, 0, 100) + '%';
+    if (state.tacticsT <= 0) closeTactics();
+    updateCamera(dt);
+    return;
+  }
+  state.passHint = ball.owner === user ? bestPassTarget(user.a) : null;
 
   if (state.pause > 0) {
     state.pause -= dt;
@@ -858,6 +963,8 @@ function updateCamera(dt) {
 
 function endMatch() {
   state.mode = 'end';
+  state.tacticsOpen = false;
+  document.getElementById('tactics').classList.add('hidden');
   pointers.clear();
   const [b, r] = state.score;
   document.getElementById('finalScore').textContent = `Bleus ${b} – ${r} Rouges`;
@@ -933,6 +1040,12 @@ function drawPlayer(p) {
   if (isUser) {
     ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 0.12;
     ctx.beginPath(); ctx.arc(0, 0, 0.85, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (p === state.passHint) {
+    ctx.strokeStyle = '#7ae582'; ctx.lineWidth = 0.12;
+    ctx.setLineDash([0.3, 0.2]);
+    ctx.beginPath(); ctx.arc(0, 0, 0.85 + 0.08 * Math.sin(performance.now() / 120), 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
   }
   ctx.rotate(p.a);
   if (isUser) {
@@ -1045,11 +1158,26 @@ function drawHUD() {
     const mates = players.filter((p) => p.team === 0 && p !== user && p.role !== 'GK')
       .map((p) => ({ p, d: dist(p, user) })).sort((a, b) => a.d - b.d);
     let shown = 0;
+    state.arrowHits = [];
     for (const { p, d } of mates) {
       if (shown >= 3) break;
-      if (drawEdgeArrow(p.x, p.y, '#6cb4ff', `${Math.round(d)} m`, d < 20 ? 1 : 0.8)) shown++;
+      const col = p === state.passHint ? '#7ae582' : '#6cb4ff';
+      const h = drawEdgeArrow(p.x, p.y, col, `${Math.round(d)} m`, d < 20 ? 1 : 0.8);
+      if (h) { shown++; state.arrowHits.push({ x: h.x, y: h.y, p }); }
     }
     drawEdgeArrow(CX, 0, '#ffe14d', 'BUT', 1);
+  }
+
+  // Stratégie en cours
+  {
+    const T = tac(0);
+    ctx.save();
+    ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+    const txt = `${T.icon} ${T.name}`;
+    const w = ctx.measureText(txt).width + 16;
+    roundRect(62, 66, w, 28, 8); ctx.fillStyle = 'rgba(10,25,12,.7)'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(txt, 70, 80);
+    ctx.restore();
   }
 
   // Bouton boussole
@@ -1146,7 +1274,7 @@ function drawEdgeArrow(wx, wy, color, label, scale) {
   const lx = ax - c * 24, ly = ay - sn * 24;
   ctx.strokeText(label, lx, ly); ctx.fillText(label, lx, ly);
   ctx.restore();
-  return true;
+  return { x: ax, y: ay };
 }
 
 function render() {
@@ -1165,6 +1293,89 @@ function render() {
     drawMinimap();
     drawHUD();
   }
+}
+
+// ---------- Écran de stratégie (à chaque arrêt de jeu) ----------
+const TACTICS_TIME = 7;
+
+function chooseOppTactic() {
+  const diff = state.score[1] - state.score[0];
+  const late = state.time > MATCH_LEN * 0.6;
+  let pool;
+  if (diff < 0) pool = ['pressing', 'contre', 'pressing'];
+  else if (diff > 0 && late) pool = ['blocbas', 'contre'];
+  else pool = ['equilibre', 'possession', 'ailes', 'contre', 'pressing'];
+  if (state.tactic[1] === 'equilibre' || Math.random() < 0.45) state.tactic[1] = pool[Math.floor(Math.random() * pool.length)];
+}
+
+function drawTacticPreview(cv, key) {
+  const c = cv.getContext('2d');
+  const W = cv.width, H = cv.height, sx = W / FW, sy = H / FL;
+  c.fillStyle = '#3c9a40'; c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 1;
+  c.strokeRect(0.5, 0.5, W - 1, H - 1);
+  c.beginPath(); c.moveTo(0, H / 2); c.lineTo(W, H / 2); c.stroke();
+  c.strokeRect((CX - 20.16) * sx, 0, 40.32 * sx, 16.5 * sy);
+  c.strokeRect((CX - 20.16) * sx, H - 16.5 * sy, 40.32 * sx, 16.5 * sy);
+  const T = TACTICS[key];
+  const bx = CX, byAtt = FL * 0.5, byDef = FL * 0.45;
+  // Rouge : sans ballon (défense), bleu : avec ballon (attaque).
+  FORMATION.forEach((f, i) => {
+    if (f.role === 'GK') return;
+    const p = { team: 0, role: f.role, hx: f.x * FW, hy: f.y * FL };
+    const d = tacticTarget(p, T, bx, byDef, false);
+    const a = tacticTarget(p, T, bx, byAtt, true);
+    c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(d.x * sx, d.y * sy); c.lineTo(a.x * sx, a.y * sy); c.stroke();
+    c.fillStyle = 'rgba(23,63,153,.55)';
+    c.beginPath(); c.arc(d.x * sx, d.y * sy, 3, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#6cb4ff'; c.strokeStyle = '#fff';
+    c.beginPath(); c.arc(a.x * sx, a.y * sy, 3.6, 0, Math.PI * 2); c.fill(); c.stroke();
+    void i;
+  });
+}
+
+let tacticsBuilt = false;
+function buildTactics() {
+  if (tacticsBuilt) return;
+  tacticsBuilt = true;
+  const grid = document.getElementById('tacGrid');
+  TACTIC_KEYS.forEach((key) => {
+    const T = TACTICS[key];
+    const b = document.createElement('button');
+    b.className = 'tac'; b.dataset.key = key;
+    const cv = document.createElement('canvas');
+    cv.width = 64; cv.height = 98;
+    drawTacticPreview(cv, key);
+    const txt = document.createElement('div');
+    txt.className = 'tac-txt';
+    txt.innerHTML = `<b>${T.icon} ${T.name}</b><span>${T.desc}</span>`;
+    b.append(cv, txt);
+    b.addEventListener('click', () => { state.tactic[0] = key; closeTactics(); });
+    grid.append(b);
+  });
+  document.getElementById('tacKeep').addEventListener('click', closeTactics);
+}
+
+function openTactics(reason) {
+  if (state.mode !== 'play') return;
+  buildTactics();
+  chooseOppTactic();
+  pointers.clear();
+  state.tacticsOpen = true;
+  state.tacticsT = TACTICS_TIME;
+  document.getElementById('tacTitle').textContent = reason;
+  const O = TACTICS[state.tactic[1]];
+  document.getElementById('tacOpp').textContent = `Les Rouges jouent : ${O.icon} ${O.name}`;
+  document.querySelectorAll('.tac').forEach((el) => el.classList.toggle('current', el.dataset.key === state.tactic[0]));
+  document.getElementById('tacKeep').textContent = `Continuer : ${TACTICS[state.tactic[0]].name}`;
+  document.getElementById('tactics').classList.remove('hidden');
+}
+
+function closeTactics() {
+  state.tacticsOpen = false;
+  document.getElementById('tactics').classList.add('hidden');
+  showMsg(`${tac(0).icon} ${tac(0).name}`, 1);
 }
 
 // ---------- Boucle ----------
