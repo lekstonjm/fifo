@@ -1,6 +1,6 @@
 // Service worker : met le jeu en cache pour qu'il fonctionne hors ligne.
 // Incrémenter VERSION à chaque modification des fichiers du jeu.
-const VERSION = 'finger-foot-v6';
+const VERSION = 'finger-foot-v7';
 const ASSETS = [
   './',
   './index.html',

@@ -20,6 +20,10 @@ Pour tester sur mobile en local : `python3 -m http.server` puis ouvrir `http://<
 - Le partenaire entouré d'un cercle vert pointillé est celui qui recevra une passe dans ta direction (coup de doigt doux).
 - Après une passe, le passeur fait un appel de balle vers l'avant pour proposer une une-deux.
 - À chaque arrêt de jeu (coup d'envoi, touche, corner, six mètres), un écran propose 6 stratégies collectives : Équilibré, Possession, Sur les ailes, Contre-attaque, Pressing, Bloc bas. Elles changent le placement, les appels et le pressing de tes partenaires. Les Rouges choisissent aussi la leur selon le score.
+- Sans le ballon, ton joueur s'oriente tout seul vers le ballon : il suffit de courir pour aller le chercher.
+- À la réception (passe, interception, tacle), le joueur se tourne vers le but adverse.
+- Un coup de doigt doux à peu près vers un partenaire (tolérance d'environ 40°) fait une passe dont la trajectoire s'ajuste pour arriver dans ses pieds.
+- Quand un gardien a le ballon en main, les adversaires doivent sortir de la surface ; il relance une fois la surface dégagée et ne peut pas être taclé.
 - Une passe à un partenaire fait tourner le terrain : on contrôle alors le receveur et le ballon arrive dans ses pieds par le bas de l'écran.
 - Courir avec le ballon le pousse devant soi à chaque foulée.
 - Les adversaires peuvent te tacler : tu perds le ballon et tu es déséquilibré un court instant.

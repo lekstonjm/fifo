@@ -122,6 +122,15 @@ function kickoff(team) {
   openTactics('Coup d\'envoi');
 }
 
+// Oriente un joueur vers le but adverse (à la réception du ballon).
+function faceGoal(p) { p.a = Math.atan2(attackGoalY(p.team) - p.y, CX - p.x); }
+
+// Surface de réparation du gardien (avec la marge pour sortir).
+function inBoxOf(gk, x, y, margin = 0) {
+  const gy = ownGoalY(gk.team);
+  return Math.abs(x - CX) < 20.16 + margin && Math.abs(y - gy) < 16.5 + margin;
+}
+
 function setUser(p) {
   if (user === p) return;
   if (user) user.receiving = 0;
@@ -181,6 +190,20 @@ function updateBall(dt) {
     ball.x += (tx - ball.x) * k; ball.y += (ty - ball.y) * k;
     ball.vx = o.vx; ball.vy = o.vy; ball.z = 0; ball.vz = 0;
     return;
+  }
+  const tg = ball.target;
+  if (tg && !ball.shot) {
+    // Passe : le ballon s'ajuste pour arriver dans les pieds du receveur.
+    const fx = tg.x + Math.cos(tg.a) * 0.5, fy = tg.y + Math.sin(tg.a) * 0.5;
+    const dx = fx - ball.x, dy = fy - ball.y, d = hypot(dx, dy);
+    const sp = hypot(ball.vx, ball.vy);
+    if (d < 0.4 || tg.stun > 0) ball.target = tg.stun > 0 ? null : tg;
+    else if (sp > 0.1) {
+      const cur = Math.atan2(ball.vy, ball.vx);
+      const na = cur + clamp(angDiff(cur, Math.atan2(dy, dx)), -2.5 * dt, 2.5 * dt);
+      const ns = Math.max(sp, Math.min(4.5, d * 2 + 1.5));
+      ball.vx = Math.cos(na) * ns; ball.vy = Math.sin(na) * ns;
+    }
   }
   ball.x += ball.vx * dt; ball.y += ball.vy * dt;
   if (ball.z > 0 || ball.vz > 0) {
@@ -376,6 +399,7 @@ function handleTap(x, y, t) {
 }
 
 function tapTackle(o) {
+  if (o.role === 'GK' && ball.owner === o) { showMsg('Le gardien a le ballon en main', 0.9); return; }
   const d = dist(user, o);
   if (d > 7) { showMsg('Trop loin pour tacler', 0.7); return; }
   const tx = o.x + o.vx * 0.2, ty = o.y + o.vy * 0.2;
@@ -461,7 +485,7 @@ function hitCompassBtn(x, y) { return hypot(x - (COMPASS_BTN.x + COMPASS_BTN.r),
 function applyCompass() {
   const d = compass.pending;
   compass.pending = 0;
-  if (!compass.enabled || !user || state.pause > 0 || user.slide > 0 || user.receiving > 0) return;
+  if (!compass.enabled || !user || state.pause > 0 || user.slide > 0 || user.receiving > 0 || ball.owner !== user) return;
   user.a = angNorm(user.a + d);
 }
 
@@ -625,7 +649,8 @@ function aiCarrier(p, dt) {
     p.hold += dt;
     moveTo(p, p.x, p.y, 0, dt);
     faceTo(p, CX, FL / 2, dt);
-    if (p.hold > 1.1) aiPass(p, true);
+    const clear = !players.some((o) => o.team !== p.team && inBoxOf(p, o.x, o.y));
+    if ((p.hold > 1.2 && clear) || p.hold > 4) aiPass(p, true);
     return;
   }
   const gy = attackGoalY(p.team);
@@ -724,6 +749,7 @@ function tacticTarget(p, T, bx, by, teamHas) {
 
 function computeChasers() {
   const res = [[null, null], [null, null]];
+  if (ball.owner && ball.owner.role === 'GK') return res;
   for (let team = 0; team < 2; team++) {
     if (ball.owner && ball.owner.team === team) continue;
     const list = players.filter((p) => p.team === team && p.role !== 'GK' && p.stun <= 0)
@@ -751,14 +777,14 @@ function updateUser(dt) {
     const s = (u.slidePeak || 9) * (u.slide / 0.45) + 2;
     u.vx = Math.cos(u.slideA) * s; u.vy = Math.sin(u.slideA) * s;
     const o = ball.owner;
-    if (o && o.team === 1 && dist(u, ball) < 1.4) {
+    if (o && o.team === 1 && o.role !== 'GK' && dist(u, ball) < 1.4) {
       o.stun = 0.9; o.vx *= 0.2; o.vy *= 0.2;
-      ball.owner = u; ball.lastTouch = 0; ball.push = 0;
+      ball.owner = u; ball.lastTouch = 0; ball.push = 0; faceGoal(u);
       showMsg('Tacle réussi !', 1);
       if (navigator.vibrate) navigator.vibrate(40);
       u.slide = 0; u.speed = 2;
     } else if (!o && dist(u, ball) < 1.3 && ball.z < 1) {
-      ball.owner = u; ball.lastTouch = 0; u.slide = 0; u.speed = 2;
+      ball.owner = u; ball.lastTouch = 0; u.slide = 0; u.speed = 2; faceGoal(u);
     } else if (u.slide <= 0) {
       u.stun = 0.35; u.speed = 0;
     }
@@ -776,6 +802,14 @@ function updateUser(dt) {
     if (keys.ArrowRight) u.a = angNorm(u.a + 2.6 * dt);
   }
   u.speed = Math.max(0, u.speed - (u.speed * 0.4 + 0.6) * dt);
+  if (ball.owner !== u && u.receiving <= 0) {
+    // Sans le ballon : le joueur s'oriente automatiquement vers le ballon.
+    const d = dist(u, ball);
+    if (d > 1.2) {
+      const da = angDiff(u.a, Math.atan2(ball.y - u.y, ball.x - u.x));
+      u.a = angNorm(u.a + clamp(da, -4.5 * dt, 4.5 * dt));
+    }
+  }
   let vx = Math.cos(u.a) * u.speed, vy = Math.sin(u.a) * u.speed;
   if (u.receiving > 0) {
     u.receiving -= dt;
@@ -783,15 +817,9 @@ function updateUser(dt) {
     else {
       // Reste face au ballon et se place automatiquement sur sa trajectoire.
       u.a = angNorm(u.a + angDiff(u.a, Math.atan2(ball.y - u.y, ball.x - u.x)) * Math.min(1, 8 * dt));
-      const bs = hypot(ball.vx, ball.vy) || 1;
-      const ux = ball.vx / bs, uy = ball.vy / bs;
-      const t = Math.max(0, (u.x - ball.x) * ux + (u.y - ball.y) * uy);
-      const px = ball.x + ux * t, py = ball.y + uy * t;
-      const dx = px - u.x, dy = py - u.y, d = hypot(dx, dy);
-      if (d > 0.1) { const s = Math.min(6, d * 4); vx += dx / d * s; vy += dy / d * s; }
-      // Va au-devant du ballon pour couper la trajectoire des adversaires.
+      // Le ballon vient dans les pieds : petit pas à sa rencontre seulement.
       const db = dist(u, ball);
-      if (db > 1.5) { vx -= ux * Math.min(3.5, db); vy -= uy * Math.min(3.5, db); }
+      if (db > 2) { vx += (ball.x - u.x) / db * 2.5; vy += (ball.y - u.y) / db * 2.5; }
     }
   }
   if (u.feintCd > 0) u.feintCd -= dt;
@@ -809,7 +837,7 @@ function updateTackles(dt) {
   players.forEach((p) => {
     if (p.tackleCd > 0) p.tackleCd -= dt;
     if (p.slide > 0 && p !== user) p.slide -= dt;
-    if (!o || p === user || p.role === 'GK' || p.team === o.team || p.stun > 0) return;
+    if (!o || p === user || p.role === 'GK' || o.role === 'GK' || p.team === o.team || p.stun > 0) return;
     if (dist(p, o) > 1.5 || p.tackleCd > 0) return;
     p.tackleCd = rand(1.1, 1.8);
     p.slide = 0.3; p.a = Math.atan2(o.y - p.y, o.x - p.x);
@@ -859,7 +887,7 @@ function updatePossession() {
   if (best) {
     ball.owner = best; ball.lastTouch = best.team; ball.shot = false; ball.push = 0; ball.target = null;
     best.hold = 0; best.decT = rand(0.2, 0.5); best.receiving = 0;
-    if (best.team === 0 && best.role !== 'GK') setUser(best);
+    if (best.team === 0 && best.role !== 'GK') { setUser(best); faceGoal(best); }
   }
 }
 
@@ -879,6 +907,27 @@ function autoSwitch(dt) {
     best.a = Math.atan2(ball.y - best.y, ball.x - best.x); best.speed = 0;
     state.switchCd = 1.5;
   }
+}
+
+// Quand le gardien a le ballon en main, les adversaires doivent sortir de la surface.
+function clearGoalkeeperBox(dt) {
+  const gk = ball.owner;
+  if (!gk || gk.role !== 'GK' || !inBoxOf(gk, gk.x, gk.y)) return;
+  const gy = ownGoalY(gk.team), inDir = gk.team === 0 ? -1 : 1;
+  players.forEach((o) => {
+    if (o.team === gk.team || !inBoxOf(gk, o.x, o.y, 1)) return;
+    // Sortie par le chemin le plus court : devant la surface ou sur le côté.
+    const exitY = gy + inDir * 18.5;
+    const exitX = o.x < CX ? CX - 21.7 : CX + 21.7;
+    const dy = Math.abs(exitY - o.y), dx = Math.abs(exitX - o.x);
+    const tx = dx < dy ? exitX : o.x, ty = dx < dy ? o.y : exitY;
+    const d = hypot(tx - o.x, ty - o.y) || 1;
+    const s = Math.min(d, 9 * dt);
+    o.x += (tx - o.x) / d * s; o.y += (ty - o.y) / d * s;
+    o.vx = (tx - o.x) / d * 6; o.vy = (ty - o.y) / d * 6;
+    if (o !== user) o.a = Math.atan2(o.vy, o.vx);
+  });
+  if (user.team !== gk.team && inBoxOf(gk, user.x, user.y) && state.msgT <= 0) showMsg('Sors de la surface !', 1);
 }
 
 function separate() {
@@ -942,6 +991,7 @@ function update(dt) {
     p.anim += hypot(p.vx, p.vy) * dt * 2.2;
   });
   separate();
+  clearGoalkeeperBox(dt);
   updateTackles(dt);
   updateBall(dt);
   updatePossession();
