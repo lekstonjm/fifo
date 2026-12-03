@@ -11,7 +11,7 @@ const FW = 68, FL = 105;
 const CX = FW / 2;
 const GOAL_HW = 3.66, GOAL_H = 2.44;
 const BALL_DECEL = 4.5;          // décélération au sol (m/s²)
-const USER_MAX_SPEED = 22;
+const USER_MAX_SPEED = 15;
 const AI_SPEED = 7.0;
 const AI_DRIBBLE_SPEED = 5.0;
 const MATCH_LEN = 240;           // secondes réelles
@@ -327,7 +327,7 @@ function handleMove(p, x, y, t) {
   if (state.pause <= 0 && user && user.stun <= 0 && user.slide <= 0) {
     // Mouvement de "jambe" : vers l'arrière = propulsion, latéral = rotation.
     if (dy > -0.5 * Math.abs(dx)) {
-      if (dy > 0) user.speed = Math.min(USER_MAX_SPEED, user.speed + (dy / SH) * 70 * p.eff);
+      if (dy > 0) user.speed = Math.min(USER_MAX_SPEED, user.speed + (dy / SH) * 50 * p.eff);
       user.a = angNorm(user.a - (dx / SW) * 2.4);
     }
   }
@@ -797,11 +797,11 @@ function updateUser(dt) {
   }
   // Clavier
   if (state.pause <= 0) {
-    if (keys.ArrowUp) u.speed = Math.min(USER_MAX_SPEED, u.speed + 40 * dt);
+    if (keys.ArrowUp) u.speed = Math.min(USER_MAX_SPEED, u.speed + 45 * dt);
     if (keys.ArrowLeft) u.a = angNorm(u.a - 2.6 * dt);
     if (keys.ArrowRight) u.a = angNorm(u.a + 2.6 * dt);
   }
-  u.speed = Math.max(0, u.speed - (u.speed * 0.4 + 0.6) * dt);
+  u.speed = Math.max(0, u.speed - (u.speed * 1.6 + 2) * dt);
   if (ball.owner !== u && u.receiving <= 0) {
     // Sans le ballon : le joueur s'oriente automatiquement vers le ballon.
     const d = dist(u, ball);
@@ -828,7 +828,7 @@ function updateUser(dt) {
     const fs = 10 * Math.sin(Math.PI * clamp(u.feint / 0.28, 0, 1));
     vx += Math.cos(u.feintA) * fs; vy += Math.sin(u.feintA) * fs;
   }
-  const k = 1 - Math.exp(-14 * dt);
+  const k = 1 - Math.exp(-18 * dt);
   u.vx += (vx - u.vx) * k; u.vy += (vy - u.vy) * k;
 }
 
