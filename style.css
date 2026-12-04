@@ -44,6 +44,9 @@ canvas {
 .card li { margin-bottom: 8px; line-height: 1.35; font-size: 15px; }
 .card .opt { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; margin: 4px 0 10px; }
 .card .opt input { width: 20px; height: 20px; }
+.card .opt.range { white-space: nowrap; }
+.card .opt.range input { flex: 1; width: auto; height: auto; min-width: 0; }
+.card .opt.range span { min-width: 82px; font-weight: 400; color: #45544a; }
 .card .keys { font-size: 13px; color: #5c6b5d; }
 .card .big { font-size: 34px; font-weight: 700; text-align: center; margin: 12px 0 18px; }
 button {
@@ -77,3 +80,7 @@ button.tac canvas { flex: none; width: 48px; height: 74px; border-radius: 4px; }
 .tac-timer { height: 4px; background: #dfe6dc; border-radius: 2px; margin-top: 8px; overflow: hidden; }
 #tacBar { height: 100%; width: 100%; background: #2b6cff; }
 @media (max-width: 360px) { .tac-grid { grid-template-columns: 1fr; } }
+
+.settings { background: #eef3ea; border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
+.settings .opt { margin: 6px 0; }
+button.start-top { margin-top: 8px; padding: 11px; font-size: 17px; }

@@ -1200,15 +1200,17 @@ function roundRect(x, y, w, h, r) {
 }
 
 function drawMinimap() {
-  const mw = Math.min(clamp(SW * 0.36, 110, 200), SH * 0.42 * FW / FL), mh = mw * FL / FW;
+  const base = clamp(SW * 0.36, 110, 200) * MINIMAP_SIZES[minimapSize].k;
+  const mw = Math.min(base, SW * 0.62, (SH * 0.62) * FW / FL), mh = mw * FL / FW;
   const k = clamp(mw / 110, 1, 1.6);   // taille des points
   const mx = SW - mw - 10, my = 10;
   const sx = mw / FW, sy = mh / FL;
   ctx.save();
+  const big = minimapSize >= 2;   // grandes tailles : fond transparent pour voir le jeu dessous
   ctx.globalAlpha = 0.92;
   roundRect(mx - 4, my - 4, mw + 8, mh + 8, 8);
-  ctx.fillStyle = 'rgba(10,40,12,.75)'; ctx.fill();
-  ctx.fillStyle = '#3c9a40'; ctx.fillRect(mx, my, mw, mh);
+  ctx.fillStyle = big ? 'rgba(10,40,12,.35)' : 'rgba(10,40,12,.75)'; ctx.fill();
+  ctx.fillStyle = big ? 'rgba(60,154,64,.55)' : '#3c9a40'; ctx.fillRect(mx, my, mw, mh);
   ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1;
   ctx.strokeRect(mx, my, mw, mh);
   ctx.beginPath(); ctx.moveTo(mx, my + mh / 2); ctx.lineTo(mx + mw, my + mh / 2); ctx.stroke();
@@ -1401,11 +1403,107 @@ function render() {
     const ballOnTop = ball.z > 0.3;
     if (!ballOnTop) drawBall();
     players.forEach(drawPlayer);
+    if (state.mode === 'play') drawTackleIndicators();
     if (ballOnTop) drawBall();
     ctx.restore();
     drawMinimap();
     drawHUD();
+    if (state.mode === 'play' && !state.tacticsOpen && state.pause <= 0) drawTackleHud();
   }
+}
+
+// ---------- Réglage de la mini-carte ----------
+const MINIMAP_SIZES = [
+  { name: 'Moyenne', k: 1 }, { name: 'Grande', k: 1.3 }, { name: 'Très grande', k: 1.6 }, { name: 'Géante', k: 2 },
+];
+let minimapSize = 1;
+try { const v = parseInt(localStorage.getItem('ff-minimap'), 10); if (v >= 0 && v < MINIMAP_SIZES.length) minimapSize = v; } catch (_) { /* ignore */ }
+{
+  const sl = document.getElementById('minimapSize'), lb = document.getElementById('minimapLabel');
+  if (sl) {
+    sl.max = String(MINIMAP_SIZES.length - 1);
+    sl.value = String(minimapSize);
+    lb.textContent = MINIMAP_SIZES[minimapSize].name;
+    sl.addEventListener('input', () => {
+      minimapSize = parseInt(sl.value, 10);
+      lb.textContent = MINIMAP_SIZES[minimapSize].name;
+      try { localStorage.setItem('ff-minimap', String(minimapSize)); } catch (_) { /* ignore */ }
+    });
+  }
+}
+
+// ---------- Indicateurs de tacle ----------
+// Adversaire qui menace de tacler le joueur contrôlé (porteur), et niveau de danger 0..1.
+function tackleThreat() {
+  if (!user || ball.owner !== user) return null;
+  let best = null, lvl = 0;
+  players.forEach((o) => {
+    if (o.team !== 1 || o.role === 'GK' || o.stun > 0) return;
+    const d = dist(o, user);
+    if (d > 5) return;
+    // Plus il est proche et prêt à tacler (pas en récupération), plus c'est dangereux.
+    let l = clamp((5 - d) / 3.5, 0, 1);
+    if (o.tackleCd > 0.3) l *= 0.45;
+    if (l > lvl) { lvl = l; best = o; }
+  });
+  return best ? { o: best, lvl } : null;
+}
+
+// Adversaire porteur que le joueur contrôlé peut tacler (tap jusqu'à 7 m).
+function tackleChance() {
+  const o = ball.owner;
+  if (!user || !o || o.team !== 1 || o.role === 'GK' || user.stun > 0 || user.slide > 0) return null;
+  const d = dist(o, user);
+  return d <= 7 ? { o, d } : null;
+}
+
+function drawTackleIndicators() {
+  const t = performance.now() / 1000;
+  const pulse = 0.5 + 0.5 * Math.sin(t * 10);
+  const chance = tackleChance();
+  if (chance) {
+    // Cible orange sur le porteur adverse : tacle possible.
+    const { o, d } = chance;
+    const close = d < 2.8;
+    ctx.save();
+    ctx.translate(o.x, o.y);
+    ctx.strokeStyle = close ? '#ffd60a' : 'rgba(255,214,10,.75)';
+    ctx.lineWidth = close ? 0.2 : 0.13;
+    const r = 1.25 + 0.15 * pulse;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + t;
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * (r - 0.35), Math.sin(a) * (r - 0.35)); ctx.lineTo(Math.cos(a) * (r + 0.35), Math.sin(a) * (r + 0.35)); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  const threat = tackleThreat();
+  if (threat) {
+    // Halo rouge autour du joueur et trait vers l'adversaire : risque de se faire tacler.
+    const { o, lvl } = threat;
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.6 * lvl;
+    ctx.strokeStyle = '#ff2d3d'; ctx.lineWidth = 0.12 + 0.12 * lvl;
+    ctx.beginPath(); ctx.arc(user.x, user.y, 1.4 + 0.25 * pulse * lvl, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([0.4, 0.3]);
+    ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(user.x, user.y); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawTackleHud() {
+  const chance = tackleChance();
+  const threat = tackleThreat();
+  let txt = null, col = null;
+  if (threat && threat.lvl > 0.35) { txt = threat.lvl > 0.75 ? '⚠️ Attention, tacle !' : '⚠️ Adversaire proche'; col = 'rgba(220,30,45,.9)'; }
+  else if (chance) { txt = chance.d < 2.8 ? '🦵 Tacle possible : tape-le !' : '🦵 Tape l\'adversaire pour tacler'; col = 'rgba(200,140,0,.92)'; }
+  if (!txt) return;
+  ctx.save();
+  ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  const w = ctx.measureText(txt).width + 22, x = SW / 2, y = Math.min(SH * 0.62 + 130, SH - 70);
+  roundRect(x - w / 2, y - 15, w, 30, 15); ctx.fillStyle = col; ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillText(txt, x, y);
+  ctx.restore();
 }
 
 // ---------- Écran de stratégie (à chaque arrêt de jeu) ----------
@@ -1517,6 +1615,7 @@ function begin() {
   startMatch();
 }
 document.getElementById('startBtn').addEventListener('click', begin);
+document.getElementById('startBtnTop').addEventListener('click', begin);
 document.getElementById('againBtn').addEventListener('click', begin);
 {
   const cb = document.getElementById('compassChk');
