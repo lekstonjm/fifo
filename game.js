@@ -357,7 +357,7 @@ function onPointerUp(e) {
   }
   if (p.phase === 'fwd' && !p.kicked) checkKick(p, now, true);
   // Tap court et presque immobile : tacle sur un adversaire ou double tap pour feinter.
-  if (p.maxMove < 14 && now - p.t0 < 280) handleTap(p.sx, p.sy, now);
+  if (p.maxMove < 24 && now - p.t0 < 400) handleTap(p.sx, p.sy, now);
 }
 
 // ---------- Tap : tacle ciblé et feinte ----------
@@ -387,7 +387,7 @@ function handleTap(x, y, t) {
   }
   lastTap = null;
   // Adversaire le plus proche du doigt à l'écran (le porteur du ballon est prioritaire).
-  const reach = Math.max(46, 1.6 * PPM * cam.zoom);
+  const reach = Math.max(60, 2.2 * PPM * cam.zoom);
   let best = null, bd = 1e9;
   players.forEach((o) => {
     if (o.team !== 1) return;
@@ -397,6 +397,8 @@ function handleTap(x, y, t) {
     if (o === ball.owner) d -= 25;
     if (d < bd) { bd = d; best = o; }
   });
+  // Pas d'adversaire sous le doigt : un tap n'importe où tacle le porteur adverse à portée.
+  if (!best) { const c = tackleChance(); if (c) best = c.o; }
   if (best) tapTackle(best);
 }
 
@@ -408,6 +410,7 @@ function tapTackle(o) {
   const a = Math.atan2(ty - user.y, tx - user.x);
   user.slide = 0.45; user.slideA = a; user.a = a; user.speed = 0;
   user.slidePeak = clamp((hypot(tx - user.x, ty - user.y) - 0.9) / 0.225, 9, 26);
+  user.slideTarget = o; user.slideExtra = 0.3;
   state.kickFx = { label: 'TACLE', power: 1, t: 0.6 };
 }
 
@@ -592,6 +595,7 @@ function userKick(power, dirA) {
 
 function userTackle(dirA) {
   user.slide = 0.45; user.slideA = dirA; user.a = dirA; user.speed = 0; user.slidePeak = 9;
+  const c = tackleChance(); user.slideTarget = c && c.d < 4 ? c.o : null; user.slideExtra = 0.2;
   state.kickFx = { label: 'TACLE', power: 1, t: 0.6 };
 }
 
@@ -825,9 +829,18 @@ function updateUser(dt) {
   if (u.slide > 0) {
     u.slide -= dt;
     const s = (u.slidePeak || 9) * (u.slide / 0.45) + 2;
+    // Glissade guidée vers le porteur adverse visé.
+    const tgt = u.slideTarget;
+    if (tgt && ball.owner === tgt) {
+      const ta = Math.atan2(tgt.y + tgt.vy * 0.1 - u.y, tgt.x + tgt.vx * 0.1 - u.x);
+      u.slideA = angNorm(u.slideA + clamp(angDiff(u.slideA, ta), -6 * dt, 6 * dt));
+      u.a = u.slideA;
+      // Ne pas finir la glissade avant d'avoir rejoint l'adversaire.
+      if (u.slide < 0.12 && dist(u, tgt) > 1.6 && u.slideExtra > 0) { u.slide += 0.1; u.slideExtra -= 0.1; }
+    }
     u.vx = Math.cos(u.slideA) * s; u.vy = Math.sin(u.slideA) * s;
     const o = ball.owner;
-    if (o && o.team === 1 && o.role !== 'GK' && dist(u, ball) < 1.4) {
+    if (o && o.team === 1 && o.role !== 'GK' && (dist(u, ball) < 1.8 || dist(u, o) < 1.5)) {
       o.stun = 0.9; o.vx *= 0.2; o.vy *= 0.2;
       ball.owner = u; ball.lastTouch = 0; ball.push = 0; faceGoal(u);
       showMsg('Tacle réussi !', 1);
@@ -1496,7 +1509,7 @@ function drawTackleHud() {
   const threat = tackleThreat();
   let txt = null, col = null;
   if (threat && threat.lvl > 0.35) { txt = threat.lvl > 0.75 ? '⚠️ Attention, tacle !' : '⚠️ Adversaire proche'; col = 'rgba(220,30,45,.9)'; }
-  else if (chance) { txt = chance.d < 2.8 ? '🦵 Tacle possible : tape-le !' : '🦵 Tape l\'adversaire pour tacler'; col = 'rgba(200,140,0,.92)'; }
+  else if (chance) { txt = chance.d < 2.8 ? '🦵 Tacle possible : tape l\'écran !' : '🦵 Tape l\'écran pour tacler'; col = 'rgba(200,140,0,.92)'; }
   if (!txt) return;
   ctx.save();
   ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';

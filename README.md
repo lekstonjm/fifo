@@ -14,7 +14,7 @@ Pour tester sur mobile en local : `python3 -m http.server` puis ouvrir `http://<
 | Glisser un doigt **sur le côté** | Tourner aussi (on « pousse » le sol : glisser à gauche fait tourner à droite) |
 | **Coup de doigt rapide vers le haut**, ballon au pied | Frappe orientée selon l'angle du geste. Doux = **passe** (assistée vers le partenaire visé), fort = **tir** |
 | **Taper sur un partenaire** (ou sur sa flèche bleue) avec le ballon | **Passe** directe vers lui |
-| **Taper sur un adversaire** (jusqu'à 7 m), ou coup de doigt vers le haut sans le ballon | **Tacle glissé** vers lui |
+| **Taper n'importe où** quand la cible jaune est sur le porteur adverse (moins de 7 m), ou taper sur un adversaire, ou coup de doigt vers le haut sans le ballon | **Tacle glissé** guidé vers lui |
 | **Double tap** avec le ballon (à gauche ou à droite de l'écran) | **Feinte** de ce côté : les défenseurs proches sont souvent déséquilibrés |
 
 - Le partenaire entouré d'un cercle vert pointillé est celui qui recevra une passe dans ta direction (coup de doigt doux).
