@@ -14,7 +14,8 @@ const BALL_DECEL = 4.5;          // décélération au sol (m/s²)
 const USER_MAX_SPEED = 15;
 const AI_SPEED = 7.0;
 const AI_DRIBBLE_SPEED = 5.0;
-const MATCH_LEN = 240;           // secondes réelles
+const MATCH_LEN = 240;
+const SHOT_RANGE = 28;            // au-delà, une frappe forte devient une passe longue           // secondes réelles
 const TEAM_COLORS = [
   { shirt: '#2b6cff', dark: '#173f99', gk: '#22c55e' },
   { shirt: '#e63946', dark: '#8f1d27', gk: '#f59e0b' },
@@ -162,7 +163,7 @@ function passTo(p, mate, scale = 1) {
   const d = hypot(tx - ball.x, ty - ball.y) || 1;
   const s = passSpeed(d) * scale;
   kickBall(p, (tx - ball.x) / d * s, (ty - ball.y) / d * s, 0, false);
-  ball.target = mate;
+  ball.target = mate; ball.grace = 0.25;
   const pa = Math.atan2(ty - ball.y, tx - ball.x);
   // Le passeur fait un appel de balle vers l'avant (une-deux).
   if (p.role !== 'GK') {
@@ -180,6 +181,7 @@ function passTo(p, mate, scale = 1) {
 
 function updateBall(dt) {
   if (ball.lockT > 0) ball.lockT -= dt;
+  if (ball.grace > 0) ball.grace -= dt;
   const o = ball.owner;
   if (o) {
     // Conduite de balle : le ballon reste devant les pieds, poussé à chaque foulée.
@@ -535,17 +537,23 @@ function userAction(power, ang) {
 }
 
 // Partenaire le mieux placé dans une direction (passe assistée).
-function bestPassTarget(dirA, maxAng = 0.75) {
+function bestPassTarget(dirA, maxAng = 0.75, preferOpen = false) {
   let best = null, bestScore = 1e9;
   players.forEach((m) => {
     if (m.team !== 0 || m === user) return;
     const d = dist(m, ball);
-    if (d < 3 || d > 50) return;
+    if (d < 3 || d > (preferOpen ? 60 : 50)) return;
     const da = Math.abs(angDiff(dirA, Math.atan2(m.y - ball.y, m.x - ball.x)));
     if (da > maxAng) return;
-    let lane = 1e9;
-    players.forEach((o) => { if (o.team === 1) lane = Math.min(lane, segDist(o.x, o.y, ball.x, ball.y, m.x, m.y)); });
-    const s = da * 22 + d * 0.12 - Math.min(lane, 4) * 1.2;
+    let lane = 1e9, open = 1e9;
+    players.forEach((o) => {
+      if (o.team !== 1) return;
+      lane = Math.min(lane, segDist(o.x, o.y, ball.x, ball.y, m.x, m.y));
+      open = Math.min(open, dist(o, m));
+    });
+    let s = da * 22 + d * 0.12 - Math.min(lane, 4) * 1.2;
+    // Passe longue : privilégie le partenaire le plus démarqué et le plus avancé.
+    if (preferOpen) s = da * 10 - Math.min(open, 10) * 2 - Math.min(lane, 5) * 1.5 + (m.y - ball.y) * 0.08;
     if (s < bestScore) { bestScore = s; best = m; }
   });
   return best;
@@ -569,6 +577,10 @@ function userKick(power, dirA) {
       kickBall(user, Math.cos(dirA) * s, Math.sin(dirA) * s, 0, false);
       state.kickFx = { label: 'PASSE', power, t: 0.9 };
     }
+  } else if (hypot(CX - ball.x, attackGoalY(0) - ball.y) > SHOT_RANGE && bestPassTarget(dirA, 1.0, true)) {
+    // Trop loin du but : la frappe devient une passe vers le partenaire le plus démarqué.
+    passTo(user, bestPassTarget(dirA, 1.0, true), 1.15);
+    state.kickFx = { label: 'PASSE LONGUE', power, t: 0.9 };
   } else {
     const s = 16 + (power - 0.5) * 2 * 14;
     kickBall(user, Math.cos(dirA) * s, Math.sin(dirA) * s, 1.2 + power * 3.2, true);
@@ -702,7 +714,7 @@ function aiOffBall(p, dt, chasers) {
   }
   if (p.runT > 0) {
     p.runT -= dt;
-    moveTo(p, p.runX, p.runY, AI_SPEED * 1.05, dt);
+    moveTo(p, p.runX, p.runY, supportSpeed(p), dt);
     return;
   }
   if (chasers[p.team][1] === p && ball.owner && tac(p.team).pressers > 1) {
@@ -721,14 +733,52 @@ function aiOffBall(p, dt, chasers) {
   }
   let { x: tx, y: ty } = tacticTarget(p, tac(p.team), ball.x, ball.y, teamHas);
   if (teamHas) {
-    // Se démarquer : s'éloigner de l'adversaire le plus proche de sa position cible.
-    let near = null, nd = 1e9;
-    players.forEach((o) => { if (o.team !== p.team) { const d = hypot(o.x - tx, o.y - ty); if (d < nd) { nd = d; near = o; } } });
-    if (near && nd < 4) { const k = (4 - nd) / (nd || 0.1); tx += (tx - near.x) * k; ty += (ty - near.y) * k; }
-    tx = clamp(tx, 3, FW - 3); ty = clamp(ty, 4, FL - 4);
+    const c = ball.owner;
+    // Monter devant le porteur (les défenseurs restent derrière).
+    const lead = p.role === 'FW' ? 12 : p.role === 'MF' ? 5 : -6;
+    const minY = c.y + dir * lead;
+    if ((ty - minY) * dir < 0) ty = minY;
+    ty = clamp(ty, 4, FL - 4);
+    // Se démarquer : choisir régulièrement l'espace le plus libre autour de sa position.
+    p.spotT = (p.spotT || 0) - dt;
+    if (p.spotT <= 0 || p.spot === undefined) { p.spot = findOpenSpot(p, tx, ty, c); p.spotT = 0.4; }
+    tx = p.spot.x; ty = p.spot.y;
   }
-  moveTo(p, tx, ty, teamHas ? AI_SPEED * 0.9 : AI_SPEED * 0.8, dt);
+  moveTo(p, tx, ty, teamHas ? supportSpeed(p) : AI_SPEED * 0.8, dt);
   if (hypot(p.vx, p.vy) < 1) faceTo(p, ball.x, ball.y, dt);
+}
+
+// Vitesse d'un partenaire qui se propose : plus rapide que le porteur contrôlé.
+function supportSpeed(p) {
+  if (p.team === 0 && ball.owner === user) {
+    // En retard sur sa position (derrière le porteur) : sprint encore plus fort pour le dépasser.
+    const behind = p.spot ? Math.max(0, hypot(p.spot.x - p.x, p.spot.y - p.y) - 3) : 0;
+    return clamp(hypot(user.vx, user.vy) + 3 + behind * 0.4, AI_SPEED + 1, USER_MAX_SPEED + 6);
+  }
+  return AI_SPEED * 0.95;
+}
+
+// Cherche autour de (tx, ty) l'endroit le plus libre et le plus facile à servir.
+function findOpenSpot(p, tx, ty, carrier) {
+  let best = { x: tx, y: ty }, bestS = -1e9;
+  for (const r of [0, 4, 8]) {
+    const n = r === 0 ? 1 : 8;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const x = clamp(tx + Math.cos(a) * r, 3, FW - 3), y = clamp(ty + Math.sin(a) * r, 4, FL - 4);
+      let open = 1e9, lane = 1e9;
+      players.forEach((o) => {
+        if (o.team === p.team) return;
+        open = Math.min(open, hypot(o.x - x, o.y - y));
+        lane = Math.min(lane, segDist(o.x, o.y, carrier.x, carrier.y, x, y));
+      });
+      let mate = 1e9;
+      players.forEach((m) => { if (m.team === p.team && m !== p && m !== carrier) mate = Math.min(mate, hypot(m.x - x, m.y - y)); });
+      const s = Math.min(open, 10) * 1.2 + Math.min(lane, 6) * 1.5 + Math.min(mate, 10) * 0.5 - r * 0.25;
+      if (s > bestS) { bestS = s; best = { x, y }; }
+    }
+  }
+  return best;
 }
 
 // Position cible d'un joueur sans ballon selon la stratégie de son équipe.
@@ -870,6 +920,7 @@ function updatePossession() {
     const r = gkInBox ? 1.7 : isTarget ? 1.4 : 0.95;
     const d = dist(p, ball);
     if (d > r || ball.z > (gkInBox ? 2.7 : 1.0)) return;
+    if (!isTarget && ball.target && ball.grace > 0) return;   // la passe vient de partir du pied
     if (!isTarget && ball.target && p.team !== ball.target.team && !ball.shot) {
       // Interception d'une passe : pas systématique, plus rare en jeu de possession.
       if (ball.checked.has(p)) return;
@@ -1257,6 +1308,17 @@ function drawHUD() {
     ctx.restore();
   });
 
+  // À portée de tir
+  if (user && ball.owner === user && hypot(CX - user.x, user.y) <= SHOT_RANGE) {
+    ctx.save();
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    const txt = '🎯 À portée de tir';
+    const w = ctx.measureText(txt).width + 16;
+    roundRect(10, SH - 74, w, 26, 8); ctx.fillStyle = 'rgba(230,57,70,.85)'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(txt, 18, SH - 61);
+    ctx.restore();
+  }
+
   // Vitesse
   if (user) {
     const w = 120, h = 8, x = 14, y = SH - 24;
@@ -1275,9 +1337,9 @@ function drawHUD() {
     ctx.save();
     ctx.globalAlpha = clamp(f.t / 0.3, 0, 1);
     ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillStyle = f.label === 'TIR' ? '#ff6b6b' : f.label === 'TACLE' ? '#ffd166' : f.label === 'FEINTE' ? '#c77dff' : '#7ae582';
+    ctx.fillStyle = f.label === 'TIR' ? '#ff6b6b' : f.label === 'PASSE LONGUE' ? '#4cc9f0' : f.label === 'TACLE' ? '#ffd166' : f.label === 'FEINTE' ? '#c77dff' : '#7ae582';
     ctx.fillText(f.label, SW / 2, SH * 0.2);
-    if (f.label === 'PASSE' || f.label === 'TIR') {
+    if (f.label === 'PASSE' || f.label === 'TIR' || f.label === 'PASSE LONGUE') {
       ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(SW / 2 - 50, SH * 0.2 + 10, 100, 7);
       ctx.fillStyle = '#fff'; ctx.fillRect(SW / 2 - 50, SH * 0.2 + 10, 100 * f.power, 7);
     }
@@ -1303,7 +1365,7 @@ function drawHUD() {
 // Renvoie false (et ne dessine rien) si le point est visible.
 function drawEdgeArrow(wx, wy, color, label, scale) {
   const g = worldToScreen(wx, wy);
-  const left = 28, right = SW - 28, top = 70, bottom = SH - 72;
+  const left = 28, right = SW - 28, top = 70, bottom = SH - 100;
   if (g.x > left && g.x < right && g.y > top && g.y < bottom) return false;
   const cx = SW / 2, cy = SH * 0.62;
   const ang = Math.atan2(g.y - cy, g.x - cx);

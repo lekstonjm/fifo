@@ -24,6 +24,8 @@ Pour tester sur mobile en local : `python3 -m http.server` puis ouvrir `http://<
 - À la réception (passe, interception, tacle), le joueur se tourne vers le but adverse.
 - Un coup de doigt doux à peu près vers un partenaire (tolérance d'environ 40°) fait une passe dont la trajectoire s'ajuste pour arriver dans ses pieds.
 - Quand un gardien a le ballon en main, les adversaires doivent sortir de la surface ; il relance une fois la surface dégagée et ne peut pas être taclé.
+- Quand tu as le ballon, tes partenaires sprintent plus vite que toi pour monter devant et cherchent l'espace le plus libre (loin des adversaires, ligne de passe dégagée).
+- Une frappe forte hors de portée de tir (plus de 28 m du but) devient une **passe longue** vers le partenaire le plus démarqué dans la direction du geste. Le badge « 🎯 À portée de tir » indique quand une frappe forte sera un vrai tir.
 - Une passe à un partenaire fait tourner le terrain : on contrôle alors le receveur et le ballon arrive dans ses pieds par le bas de l'écran.
 - Courir avec le ballon le pousse devant soi à chaque foulée.
 - Les adversaires peuvent te tacler : tu perds le ballon et tu es déséquilibré un court instant.
