@@ -1200,7 +1200,8 @@ function roundRect(x, y, w, h, r) {
 }
 
 function drawMinimap() {
-  const mw = clamp(SW * 0.22, 74, 130), mh = mw * FL / FW;
+  const mw = Math.min(clamp(SW * 0.36, 110, 200), SH * 0.42 * FW / FL), mh = mw * FL / FW;
+  const k = clamp(mw / 110, 1, 1.6);   // taille des points
   const mx = SW - mw - 10, my = 10;
   const sx = mw / FW, sy = mh / FL;
   ctx.save();
@@ -1222,19 +1223,19 @@ function drawMinimap() {
   players.forEach((p) => {
     if (p === user) return;
     ctx.fillStyle = p.role === 'GK' ? TEAM_COLORS[p.team].gk : TEAM_COLORS[p.team].shirt;
-    ctx.beginPath(); ctx.arc(mx + p.x * sx, my + p.y * sy, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(mx + p.x * sx, my + p.y * sy, 3.2 * k, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 0.8; ctx.stroke();
   });
   if (user) {
     const ux = mx + user.x * sx, uy = my + user.y * sy;
     ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(ux, uy); ctx.lineTo(ux + Math.cos(user.a) * 10, uy + Math.sin(user.a) * 10); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ux, uy); ctx.lineTo(ux + Math.cos(user.a) * 13 * k, uy + Math.sin(user.a) * 13 * k); ctx.stroke();
     ctx.fillStyle = TEAM_COLORS[0].shirt;
-    ctx.beginPath(); ctx.arc(ux, uy, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(ux, uy, 4.8 * k, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2; ctx.stroke();
   }
   ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.arc(mx + clamp(ball.x, 0, FW) * sx, my + clamp(ball.y, 0, FL) * sy, 2.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(mx + clamp(ball.x, 0, FW) * sx, my + clamp(ball.y, 0, FL) * sy, 2.8 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.restore();
 }
 
@@ -1365,7 +1366,7 @@ function drawHUD() {
 // Renvoie false (et ne dessine rien) si le point est visible.
 function drawEdgeArrow(wx, wy, color, label, scale) {
   const g = worldToScreen(wx, wy);
-  const left = 28, right = SW - 28, top = 70, bottom = SH - 100;
+  const left = 28, right = SW - 28, top = 70, bottom = SH - (SH > 600 ? 100 : 22);
   if (g.x > left && g.x < right && g.y > top && g.y < bottom) return false;
   const cx = SW / 2, cy = SH * 0.62;
   const ang = Math.atan2(g.y - cy, g.x - cx);
